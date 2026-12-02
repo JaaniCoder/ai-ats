@@ -29,6 +29,16 @@ class EnhanceRequest(BaseModel):
     role: str
     raw_text: str
 
+class CoverLetterRequest(BaseModel):
+    name: str
+    role: str
+    company: str
+    highlights: str
+
+class InterviewPrepRequest(BaseModel):
+    role: str
+    job_description: str
+
 @app.get("/")
 def health_check():
     return {"status": "online", "message": "Backend is running"}
@@ -142,6 +152,62 @@ async def enhance_education(req: EnhanceRequest):
         Format and polish the following rough education details into a clean, professional 3-line resume education entry tailored for a '{req.role}' candidate (include Degree, Institution & Duration, and GPA + 2-3 relevant coursework subjects). Use newline characters (\\n) between lines.
         Return ONLY a JSON object: {{"enhanced_education": "Line 1\\nLine 2\\nLine 3"}}
         Rough Education Notes: {req.raw_text}
+        """
+        completion = client.chat.completions.create(
+            model="openai/gpt-oss-20b",
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.3,
+            response_format={"type": "json_object"}
+        )
+        return json.loads(completion.choices[0].message.content)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/cover-letter")
+async def generate_cover_letter(req: CoverLetterRequest):
+    try:
+        prompt = f"""
+        Write a concise, persuasive, ATS-friendly professional cover letter (3 short paragraphs) for '{req.name}' applying for the '{req.role}' position at '{req.company}'.
+        Incorporate these candidate highlights: {req.highlights}
+        Return ONLY a JSON object:
+        {{
+            "subject_line": "Application for {req.role} - {req.name}",
+            "salutation": "Dear Hiring Team at {req.company},",
+            "body_paragraphs": ["Paragraph 1...", "Paragraph 2...", "Paragraph 3..."],
+            "sign_off": "Sincerely,"
+        }}
+        """
+        completion = client.chat.completions.create(
+            model="openai/gpt-oss-20b",
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.4,
+            response_format={"type": "json_object"}
+        )
+        data = json.loads(completion.choices[0].message.content)
+        raw_sign_off = data.get("sign_off", "Sincerely,").replace("\\n", "\n").strip()
+        if req.name.lower() not in raw_sign_off.lower():
+            data["sign_off"] = f"{raw_sign_off}\n{req.name}"
+        else:
+            data["sign_off"] = raw_sign_off
+        return data
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/interview-prep")
+async def generate_interview_prep(req: InterviewPrepRequest):
+    try:
+        prompt = f"""
+        Generate 6 high-probability interview questions (4 Technical/Role-Specific, 2 Behavioral/HR) for a '{req.role}' candidate based on this Job Description: {req.job_description[:1800]}.
+        Return ONLY a JSON object with this exact structure:
+        {{
+            "questions": [
+                {{
+                    "category": "Technical" or "Behavioral",
+                    "question": "<interview question>",
+                    "answer_tip": "<2-sentence ideal answering strategy>"
+                }}
+            ]
+        }}
         """
         completion = client.chat.completions.create(
             model="openai/gpt-oss-20b",
